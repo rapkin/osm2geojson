@@ -5,12 +5,15 @@ and Overpass API data into GeoJSON format, handling various geometry types
 including nodes, ways, and relations.
 """
 
+import itertools
 import json
 import logging
 import os
+from collections import Counter
 from pprint import pformat
 from typing import Optional, Union
 
+from shapely import STRtree
 from shapely.geometry import (
     GeometryCollection,
     LineString,
@@ -950,6 +953,48 @@ def _convert_lines_to_multipolygon(lines, raise_on_failure=False):
     return to_multipolygon(poly, raise_on_failure=raise_on_failure)
 
 
+def _order_rings_by_nesting(shapes):
+    """Join members into rings and put every ring after the rings around it.
+
+    The order of relation members has no meaning in OSM, but rings have to be
+    applied from the outside in: a hole after its outer ring, an island after the
+    hole it lies in. If some members do not form proper rings (e.g. incomplete
+    data), all of them are returned unchanged.
+
+    Returns:
+        Tuple of the ordered shapes and whether any of them is an island, that is
+        a ring other than inner which lies inside another ring.
+    """
+    # Rings are usually listed one after another, join by role only if some are split
+    for members in (shapes, sorted(shapes, key=lambda s: s[0])):
+        rings = []
+        for role, group in itertools.groupby(members, lambda s: s[0]):
+            _, lines, ref_ids = zip(*group)
+            merged = linemerge(MultiLineString(lines))
+            parts = merged.geoms if isinstance(merged, MultiLineString) else [merged]
+            rings.extend((role, line, ref_ids) for line in parts)
+        if all(line.is_ring for _, line, _ in rings):
+            break
+    else:
+        return shapes, False
+
+    polygons = [Polygon(line) for _, line, _ in rings]
+    points = [polygon.representative_point() for polygon in polygons]
+    # The point may lie in a hole or an island of its own ring, so skip smaller rings
+    nested = [
+        (inside, around)
+        for around, inside in zip(*STRtree(points).query(polygons, predicate="contains"))
+        if polygons[around].area > polygons[inside].area
+    ]
+    has_islands = any(rings[inside][0] != "inner" for inside, _ in nested)
+    if members is shapes and all(around < inside for inside, around in nested):
+        return shapes, has_islands
+
+    depths = Counter(inside for inside, _ in nested)
+    order = sorted(range(len(rings)), key=lambda i: depths[i])
+    return [rings[i] for i in order], has_islands
+
+
 def _convert_shapes_to_multipolygon(shapes, raise_on_failure=False):
     if len(shapes) < 1:
         message = "Failed to create multipolygon (Empty)"
@@ -958,10 +1003,10 @@ def _convert_shapes_to_multipolygon(shapes, raise_on_failure=False):
             raise ConversionError(message)
         return None
 
+    shapes, has_islands = _order_rings_by_nesting(shapes)
+
     # Group shapes by role using consecutive grouping
     # This preserves structure for complex cases (e.g., Baarle-Nassau with outer-inner-outer)
-    import itertools
-
     groups = []
     for role, group in itertools.groupby(shapes, lambda s: s[0]):
         lines_and_ids = [(_[1], _[2]) for _ in group]
@@ -972,8 +1017,9 @@ def _convert_shapes_to_multipolygon(shapes, raise_on_failure=False):
 
     # Fix issue #54: If we have multiple outer groups, try merging them
     # Only merge if the result is a single polygon (they actually connect)
+    # An island must stay separate, it would disappear in the polygon around its hole
     outer_indices = [i for i, (role, _, _) in enumerate(groups) if role == "outer"]
-    if len(outer_indices) > 1:
+    if len(outer_indices) > 1 and not has_islands:
         # Try merging all outer lines together
         all_outer_lines = [line for role, line, _ in shapes if role == "outer"]
         all_outer_ids = [ref_id for role, _, ref_id in shapes if role == "outer"]
