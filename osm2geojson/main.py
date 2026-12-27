@@ -987,11 +987,16 @@ def _order_rings_by_nesting(shapes):
         if polygons[around].area > polygons[inside].area
     ]
     has_islands = any(rings[inside][0] != "inner" for inside, _ in nested)
-    if members is shapes and all(around < inside for inside, around in nested):
+    depths = Counter(inside for inside, _ in nested)
+    # A hole across the shared edge of two outer rings is not inside either of them
+    has_shared_hole = any(
+        role == "inner" and depths[i] % 2 == 0 for i, (role, _, _) in enumerate(rings)
+    )
+    in_order = all(around < inside for inside, around in nested)
+    if members is shapes and in_order and not (has_islands and has_shared_hole):
         return shapes, has_islands
 
-    depths = Counter(inside for inside, _ in nested)
-    order = sorted(range(len(rings)), key=lambda i: depths[i])
+    order = sorted(range(len(rings)), key=lambda i: (depths[i], rings[i][0] == "inner"))
     return [rings[i] for i in order], has_islands
 
 

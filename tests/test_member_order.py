@@ -117,3 +117,28 @@ def test_hole_across_the_shared_edge_of_outer_rings():
     expected = Polygon([(0, 0), (20, 0), (20, 10), (0, 10)], [hole])
 
     assert_same_area_in_any_order(members, expected)
+
+
+def test_island_with_a_hole_across_the_shared_edge_of_outer_rings():
+    """Such a hole is not inside either outer ring, but still has to be cut after both."""
+    left = square(0, 10)
+    right = [(10, 0), (10, 10), (20, 10), (20, 0), (10, 0)]
+    outline = [(0, 0), (20, 0), (20, 10), (0, 10)]
+
+    # The island lies in the hole across the edge
+    hole = [(8, 2), (8, 8), (12, 8), (12, 2), (8, 2)]
+    island = [(9, 4), (9, 6), (11, 6), (11, 4), (9, 4)]
+    members = [("outer", left), ("inner", hole), ("outer", right), ("outer", island)]
+    assert_same_area_in_any_order(members, Polygon(outline, [hole]).union(Polygon(island)))
+
+    # The island lies in another hole
+    hole = [(9, 2), (9, 4), (11, 4), (11, 2), (9, 2)]
+    members = [
+        ("outer", left),
+        ("inner", hole),
+        ("outer", right),
+        ("inner", square(2, 6)),
+        ("outer", square(3, 5)),
+    ]
+    expected = Polygon(outline, [hole, square(2, 6)]).union(Polygon(square(3, 5)))
+    assert_same_area_in_any_order(members, expected)
