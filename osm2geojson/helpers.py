@@ -6,7 +6,8 @@ from time import sleep
 import requests
 
 
-OVERPASS = "https://overpass-api.de/api/interpreter/"
+# no trailing slash: overpass-api.de rejects "/interpreter/" with 403
+OVERPASS = "https://overpass-api.de/api/interpreter"
 # overpass-api.de rejects generic client User-Agents (e.g. python-requests) with 406,
 # and the usage policy asks clients to identify themselves
 USER_AGENT = "osm2geojson (+https://github.com/rapkin/osm2geojson)"

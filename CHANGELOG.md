@@ -66,6 +66,9 @@ produced for the same input is not:
 - Relations whose merged geometry produced a GeometryCollection raised
   TypeError on Shapely 2.x and were dropped; they convert now (previously
   missing features will appear).
+- The default Overpass endpoint no longer ends with a slash: overpass-api.de
+  started rejecting that address with 403, so every `overpass_call` without an
+  explicit `endpoint` failed.
 - Overpass API requests send an identifying User-Agent (overpass-api.de
   rejects generic clients with 406) and use a request timeout.
 - CLI output keeps non-ASCII text (names, addresses) as readable UTF-8

@@ -16,10 +16,11 @@ class FakeResponse:
 @pytest.fixture
 def transport(monkeypatch):
     """Queue of responses/exceptions for requests.post; records call count."""
-    state = {"queue": [], "calls": 0, "sleeps": []}
+    state = {"queue": [], "calls": 0, "sleeps": [], "urls": []}
 
-    def fake_post(*args, **kwargs):
+    def fake_post(url, **kwargs):
         state["calls"] += 1
+        state["urls"].append(url)
         item = state["queue"].pop(0)
         if isinstance(item, Exception):
             raise item
@@ -35,6 +36,13 @@ def test_success_needs_single_call(transport):
     assert overpass_call("out;") == "data"
     assert transport["calls"] == 1
     assert transport["sleeps"] == []
+
+
+def test_default_endpoint_has_no_trailing_slash(transport):
+    """overpass-api.de answers 403 to "/api/interpreter/"."""
+    transport["queue"] = [FakeResponse(200)]
+    overpass_call("out;")
+    assert transport["urls"] == ["https://overpass-api.de/api/interpreter"]
 
 
 def test_client_error_fails_fast(transport):
