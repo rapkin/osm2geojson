@@ -52,6 +52,10 @@ produced for the same input is not:
   `Polygon.exterior`), which RFC 7946 does not define. Rings are now emitted as
   closed LineStrings, with the same coordinates, including inside
   GeometryCollections.
+- Multipolygon relations no longer depend on the order of their members. With
+  several outer rings and an inner way listed between the parts of one of them,
+  the relation was dropped or its holes were filled. An island inside a hole
+  could be lost.
 - `filter_used_refs` compared ids across id-spaces, so a used node could
   delete an unrelated way/relation with the same numeric id.
 - `out center` / `out bb` responses: `<center>` is parsed from XML and
