@@ -60,6 +60,9 @@ produced for the same input is not:
   delete an unrelated way/relation with the same numeric id.
 - `out center` / `out bb` responses: `<center>` is parsed from XML and
   way-level `<bounds>` are kept.
+- Nodes returned together with a way that carries its own geometry or center
+  (e.g. `nwr(...); out geom;`) were all emitted as Point features. Way
+  vertices without own tags are filtered now, like in `out body; >;` responses.
 - Nodes without coordinates and member geometry containing null no longer
   crash the conversion; tainted ways degrade to partial geometry instead of
   being dropped.
