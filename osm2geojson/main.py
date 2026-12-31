@@ -439,6 +439,26 @@ def fix_invalid_polygon(p):
     return p
 
 
+def mark_way_nodes_used(way, refs_index):
+    """Mark the nodes returned alongside a way that carries its own geometry.
+
+    A way from an "out geom" or "out center" response is built without its
+    nodes. If they are in the response as well (e.g. "nwr(...); out geom;"),
+    they are still only vertices of the way and must be marked here. Nodes with
+    own interesting tags (POIs) or referenced by relations stay separate
+    features.
+    """
+    # parsed XML keeps the refs in the geometry
+    refs = list(way.get("nodes") or [])
+    refs += [nd["ref"] for nd in way.get("geometry") or [] if nd and "ref" in nd]
+    for ref in refs:
+        node = get_node_ref(ref, refs_index, silent=True)
+        if node is None:
+            continue
+        if not (has_interesting_tags(node.get("tags")) or node.get("_relation_member")):
+            node["used"] = way.get("id", way.get("ref"))
+
+
 def way_to_shape(
     way,
     refs_index: dict = None,
@@ -448,10 +468,12 @@ def way_to_shape(
 ):
     refs_index = refs_index or {}
     if "center" in way:
+        mark_way_nodes_used(way, refs_index)
         center = way["center"]
         return {"shape": Point(center["lon"], center["lat"]), "properties": get_element_props(way)}
 
     if way.get("geometry"):
+        mark_way_nodes_used(way, refs_index)
         # tolerate null/empty vertices (tainted "out geom" data) — build partial geometry
         coords = [
             [nd["lon"], nd["lat"]]
