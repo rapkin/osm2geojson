@@ -154,6 +154,83 @@ class TestOsm2GeoJsonMethods(unittest.TestCase):
         self.assertEqual(props["type"], "way")
         self.assertEqual(props["id"], 1)
 
+    def test_relation_member_with_gaps(self):
+        """
+        A member relation whose ways do not touch (e.g. a route with a gap inside a
+        route_master) has several lines. All of them belong to the parent relation,
+        which used to be dropped.
+        """
+        nodes = [{"type": "node", "id": i, "lat": 0.0, "lon": float(i)} for i in range(1, 5)]
+        elements = [
+            *nodes,
+            {"type": "way", "id": 10, "nodes": [1, 2]},
+            {"type": "way", "id": 11, "nodes": [3, 4]},
+            {"type": "way", "id": 12, "nodes": [2, 3]},
+            {
+                "type": "relation",
+                "id": 20,
+                "tags": {"type": "route"},
+                "members": [
+                    {"type": "way", "ref": 10, "role": ""},
+                    {"type": "way", "ref": 11, "role": ""},
+                ],
+            },
+        ]
+        route = {"type": "relation", "ref": 20, "role": ""}
+        link = {"type": "way", "ref": 12, "role": ""}
+        two_lines = [[[1.0, 0.0], [2.0, 0.0]], [[3.0, 0.0], [4.0, 0.0]]]
+        one_line = [[1.0, 0.0], [2.0, 0.0], [3.0, 0.0], [4.0, 0.0]]
+
+        for members, geometry in (
+            ([route], {"type": "MultiLineString", "coordinates": two_lines}),
+            # the gap is closed by another member of the parent
+            ([route, link], {"type": "LineString", "coordinates": one_line}),
+        ):
+            with self.subTest(members=members):
+                parent = {
+                    "type": "relation",
+                    "id": 21,
+                    "tags": {"type": "route_master"},
+                    "members": members,
+                }
+                result = json2geojson({"elements": [*elements, parent]}, raise_on_failure=True)
+                geometries = {
+                    f["properties"]["id"]: f["geometry"]
+                    for f in result["features"]
+                    if f["properties"]["type"] == "relation"
+                }
+                self.assertEqual(geometries[21], geometry)
+
+    def test_relations_containing_each_other(self):
+        """Every way is used once when two relations are members of each other."""
+        nodes = [{"type": "node", "id": i, "lat": 0.0, "lon": float(i)} for i in range(1, 5)]
+        ways = [
+            {"type": "way", "id": 10, "nodes": [1, 2]},
+            {"type": "way", "id": 11, "nodes": [3, 4]},
+        ]
+        relations = [
+            {
+                "type": "relation",
+                "id": rel_id,
+                "tags": {"type": "superroute"},
+                "members": [
+                    {"type": "way", "ref": way_id, "role": ""},
+                    {"type": "relation", "ref": other_id, "role": ""},
+                ],
+            }
+            for rel_id, way_id, other_id in ((20, 10, 21), (21, 11, 20))
+        ]
+        result = json2geojson({"elements": [*nodes, *ways, *relations]})
+
+        lines = [[[1.0, 0.0], [2.0, 0.0]], [[3.0, 0.0], [4.0, 0.0]]]
+        geometries = [
+            f["geometry"] for f in result["features"] if f["properties"]["type"] == "relation"
+        ]
+        self.assertEqual(len(geometries), 2)
+        for geometry in geometries:
+            self.assertEqual(geometry["type"], "MultiLineString")
+            self.assertEqual(sorted(geometry["coordinates"]), lines)
+
 
 if __name__ == "__main__":
     unittest.main()

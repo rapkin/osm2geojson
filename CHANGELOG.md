@@ -66,6 +66,10 @@ produced for the same input is not:
 - Relations whose merged geometry produced a GeometryCollection raised
   TypeError on Shapely 2.x and were dropped; they convert now (previously
   missing features will appear).
+- Relations with a member relation whose ways do not all connect (e.g. a
+  `route_master` of a route with a gap) were dropped. They convert now, with
+  all lines of the member. A relation is no longer converted again inside itself
+  when relations contain each other.
 - The default Overpass endpoint no longer ends with a slash: overpass-api.de
   started rejecting that address with 403, so every `overpass_call` without an
   explicit `endpoint` failed.
