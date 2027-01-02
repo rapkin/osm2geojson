@@ -658,6 +658,7 @@ def relation_to_shape(
     area_keys: Optional[dict] = None,
     polygon_features: Optional[list] = None,
     raise_on_failure=False,
+    parents: tuple = (),
 ):
     if "center" in rel:
         center = rel["center"]
@@ -670,7 +671,9 @@ def relation_to_shape(
                 rel, refs_index, raise_on_failure=raise_on_failure
             )
         else:
-            shape = multiline_realation_to_shape(rel, refs_index, raise_on_failure=raise_on_failure)
+            shape = multiline_realation_to_shape(
+                rel, refs_index, raise_on_failure=raise_on_failure, parents=parents
+            )
     except Exception as e:
         message = get_message("Failed to convert relation to shape: \n", pformat(e), pformat(rel))
         error(message)
@@ -689,6 +692,7 @@ def multiline_realation_to_shape(
     area_keys: Optional[dict] = None,
     polygon_features: Optional[list] = None,
     raise_on_failure=False,
+    parents: tuple = (),
 ):
     lines = []
     missing_members = []
@@ -708,6 +712,7 @@ def multiline_realation_to_shape(
 
     rel_id = rel.get("id", rel.get("ref"))
     rel_type = (rel.get("tags") or {}).get("type")
+    parents = (*parents, rel_id)
 
     for member in members:
         if member["type"] == "way":
@@ -724,9 +729,11 @@ def multiline_realation_to_shape(
             found_member = get_ref(member, refs_index, silent=True)
             if found_member is not None and not has_interesting_tags(found_member.get("tags")):
                 found_member["used"] = rel_id
-            way_shape = element_to_shape(
-                member, refs_index, area_keys, polygon_features, raise_on_failure=raise_on_failure
-            )
+            way_shape = None
+            if member["ref"] not in parents:  # relations can contain each other
+                way_shape = relation_to_shape(
+                    member, refs_index, raise_on_failure=raise_on_failure, parents=parents
+                )
         else:
             unhandled_members.append(member)
             logger.debug(
@@ -749,10 +756,17 @@ def multiline_realation_to_shape(
         if isinstance(way_shape["shape"], Polygon):
             # this should not happen on real data
             way_shape["shape"] = LineString(way_shape["shape"].exterior.coords)
-        lines.append(way_shape["shape"])
+        if isinstance(way_shape["shape"], MultiLineString):
+            # a member relation with gaps, MultiLineString() accepts only simple lines
+            lines.extend(way_shape["shape"].geoms)
+        else:
+            lines.append(way_shape["shape"])
 
     # Log info about missing members if any
-    log_missing_members_info(rel.get("id", "unknown"), missing_members, len(members), len(lines))
+    converted_count = len(members) - len(missing_members) - len(unhandled_members)
+    log_missing_members_info(
+        rel.get("id", "unknown"), missing_members, len(members), converted_count
+    )
 
     if len(lines) < 1:
         message = get_message("No lines for multiline relation", pformat(rel))
